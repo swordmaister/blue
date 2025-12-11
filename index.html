@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8" />
+    <title>Shin Kekkaishi VR - Prototype</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <!-- A-Frame（WebXR用） -->
+    <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+
+    <style>
+        body { margin: 0; overflow: hidden; }
+        #ui {
+            position:absolute;
+            top:10px;
+            left:50%;
+            transform:translateX(-50%);
+            background:rgba(0,0,0,0.5);
+            padding:10px 20px;
+            color:white;
+            font-size:20px;
+            border-radius:8px;
+            display:flex;
+            gap:20px;
+        }
+        .btn {
+            padding:6px 14px;
+            background:#4CAF50;
+            border-radius:4px;
+        }
+    </style>
+</head>
+
+<body>
+
+<div id="ui">
+    <div>敵: <span id="enemyCount">0</span></div>
+    <div class="btn" onclick="metsu()">滅！</div>
+</div>
+
+<a-scene
+    vr-mode-ui="enterVRButton: #enterVR"
+    renderer="antialias: true; colorManagement: true;"
+    background="color: #cce6ff"
+    >
+
+    <!-- Light -->
+    <a-entity light="type:directional; intensity:0.8" position="1 3 2"></a-entity>
+    <a-entity light="type:ambient; intensity:0.4"></a-entity>
+
+    <!-- Ground（昼の校庭） -->
+    <a-plane rotation="-90 0 0" width="200" height="200" color="#d8d4c4"></a-plane>
+
+    <!-- 学校の建物 (簡易モデル) -->
+    <a-box position="0 4 -20" width="40" depth="10" height="8" color="#eeeeee"></a-box>
+    <a-box position="0 8 -21" width="42" depth="2" height="2" color="#cccccc"></a-box>
+
+    <!-- プレイヤー（VRカメラ + コントローラー） -->
+    <a-entity id="playerRig" movement-controls
+              position="0 1.6 0">
+
+        <a-entity camera look-controls wasd-controls="acceleration:40"></a-entity>
+
+        <a-entity id="handL" hand-controls="hand: left; handModelStyle:lowpoly;"></a-entity>
+        <a-entity id="handR" hand-controls="hand: right; handModelStyle:lowpoly;"></a-entity>
+    </a-entity>
+
+    <!-- 敵のコンテナ -->
+    <a-entity id="enemyHolder"></a-entity>
+</a-scene>
+
+<script>
+/* ===============================
+    敵スポーン
+=============================== */
+const holder = document.getElementById("enemyHolder");
+const countUI = document.getElementById("enemyCount");
+
+function spawnEnemies(n=10) {
+    for (let i = 0; i < n; i++) {
+        const enemy = document.createElement("a-sphere");
+        enemy.setAttribute("radius","1");
+        enemy.setAttribute("color","#ff4444");
+
+        const x = (Math.random()*60 - 30);
+        const z = (Math.random()*60 - 30);
+        enemy.setAttribute("position",`${x} 1 ${z}`);
+
+        enemy.setAttribute("animation__move", {
+            property: "position",
+            dir: "alternate",
+            dur: 2000 + Math.random()*2000,
+            easing: "easeInOutQuad",
+            to: `${x+ (Math.random()*10-5)} 1 ${z+ (Math.random()*10-5)}`
+        });
+
+        holder.appendChild(enemy);
+    }
+    updateCount();
+}
+
+function updateCount() {
+    countUI.textContent = holder.children.length;
+}
+
+/* ===============================
+    滅！（最も近い敵を削除）
+=============================== */
+function metsu() {
+    const enemies = holder.children;
+    if (enemies.length === 0) return;
+
+    const cam = document.querySelector("[camera]").object3D;
+    let closest = null;
+    let minDist = Infinity;
+
+    for (let e of enemies) {
+        const dist = cam.position.distanceTo(e.object3D.position);
+        if (dist < minDist) {
+            minDist = dist;
+            closest = e;
+        }
+    }
+
+    if (closest) {
+        closest.parentNode.removeChild(closest);
+        updateCount();
+    }
+}
+
+/* 初期スポーン */
+spawnEnemies(12);
+
+</script>
+
+</body>
+</html>
