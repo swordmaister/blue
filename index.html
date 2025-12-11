@@ -1,137 +1,486 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-    <meta charset="UTF-8" />
-    <title>Shin Kekkaishi VR - Prototype</title>
+    <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <!-- A-Frame（WebXR用） -->
-    <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
-
+    <title>真・結界師VR (Shin Kekkaishi VR)</title>
+    <script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/gh/c-frame/aframe-physics-system@v4.2.2/dist/aframe-physics-system.min.js"></script>
     <style>
-        body { margin: 0; overflow: hidden; }
-        #ui {
-            position:absolute;
-            top:10px;
-            left:50%;
-            transform:translateX(-50%);
-            background:rgba(0,0,0,0.5);
-            padding:10px 20px;
-            color:white;
-            font-size:20px;
-            border-radius:8px;
-            display:flex;
-            gap:20px;
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: sans-serif; }
+        #overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8); color: white; display: flex;
+            flex-direction: column; justify-content: center; align-items: center;
+            z-index: 999; pointer-events: none;
         }
-        .btn {
-            padding:6px 14px;
-            background:#4CAF50;
-            border-radius:4px;
-        }
+        h1 { margin: 0; font-size: 2em; text-shadow: 0 0 10px #0ff; }
+        p { text-align: center; max-width: 600px; line-height: 1.5; }
+        .controls { background: rgba(0, 50, 50, 0.5); padding: 20px; border-radius: 10px; border: 1px solid #0ff; }
     </style>
 </head>
-
 <body>
 
-<div id="ui">
-    <div>敵: <span id="enemyCount">0</span></div>
-    <div class="btn" onclick="metsu()">滅！</div>
-</div>
+    <div id="overlay">
+        <h1>真・結界師VR</h1>
+        <p>WEBXR (Meta Quest 2/3 推奨)</p>
+        <div class="controls">
+            <p><strong>左手:</strong> 移動(Stick) / 物理結界(Grip) / 解(Trigger) / Jump(X)</p>
+            <p><strong>右手:</strong> ターン(Stick) / 幽体結界(Grip) / 滅(Trigger) / Jump(A)</p>
+            <p><strong>結界生成:</strong> グリップを押しながら手を動かして空間を創造せよ</p>
+        </div>
+        <p style="margin-top: 20px; color: #ff0;">右下の[VR]ボタンで開始</p>
+    </div>
 
-<a-scene
-    vr-mode-ui="enterVRButton: #enterVR"
-    renderer="antialias: true; colorManagement: true;"
-    background="color: #cce6ff"
-    >
+    <a-scene physics="debug: false; gravity: -9.8; friction: 0.1; restitution: 0.5;"
+             renderer="antialias: true; colorManagement: true;"
+             background="color: #87CEEB">
 
-    <!-- Light -->
-    <a-entity light="type:directional; intensity:0.8" position="1 3 2"></a-entity>
-    <a-entity light="type:ambient; intensity:0.4"></a-entity>
+        <a-assets>
+            <mixin id="wall-mat" material="color: #ddd; roughness: 1"></mixin>
+            <mixin id="barrier-phy" material="opacity: 0.3; color: #00ff00; transparent: true; side: double"></mixin>
+            <mixin id="barrier-ghost" material="opacity: 0.2; color: #cc00ff; transparent: true; wireframe: true"></mixin>
+        </a-assets>
 
-    <!-- Ground（昼の校庭） -->
-    <a-plane rotation="-90 0 0" width="200" height="200" color="#d8d4c4"></a-plane>
+        <a-entity light="type: ambient; color: #BBB; intensity: 0.6"></a-entity>
+        <a-entity light="type: directional; color: #FFF; intensity: 0.8; castShadow: true" position="-1 10 5"></a-entity>
 
-    <!-- 学校の建物 (簡易モデル) -->
-    <a-box position="0 4 -20" width="40" depth="10" height="8" color="#eeeeee"></a-box>
-    <a-box position="0 8 -21" width="42" depth="2" height="2" color="#cccccc"></a-box>
+        <a-entity id="stage">
+            <a-plane static-body rotation="-90 0 0" width="160" height="160" color="#556655" position="0 0 0"></a-plane>
+            
+            <a-box static-body position="0 7.5 -40" width="60" height="15" depth="20" color="#dddddd"></a-box>
+            <a-box static-body position="35 3.5 -30" width="10" height="0.5" depth="20" rotation="0 0 25" color="#aaaaaa"></a-box>
+            <a-box static-body position="-40 0.1 -20" width="20" height="0.2" depth="30" color="#888"></a-box>
+            <a-plane position="-40 0.11 -20" width="18" height="28" rotation="-90 0 0" color="#0099ff" material="opacity: 0.8"></a-plane>
+            <a-box static-body position="20 2 20" width="10" height="4" depth="1" color="#aaa"></a-box>
+            <a-box static-body position="-20 1 10" width="2" height="2" depth="2" color="#aaa"></a-box>
+        </a-entity>
 
-    <!-- プレイヤー（VRカメラ + コントローラー） -->
-    <a-entity id="playerRig" movement-controls
-              position="0 1.6 0">
+        <a-entity id="rig" position="0 0 10" movement-controls>
+            
+            <a-camera id="head" position="0 1.6 0" look-controls="pointerLockEnabled: false">
+                <a-entity id="cursor-guide" 
+                          raycaster="objects: .collidable; far: 20; showLine: false"
+                          position="0 0 -1"
+                          geometry="primitive: ring; radiusInner: 0.02; radiusOuter: 0.03"
+                          material="color: red; shader: flat; opacity: 0.8">
+                </a-entity>
+                <a-entity position="0 0.5 -1.5" text="value: Wave: 1 | HP: 100; align: center; width: 3; color: white" id="hud"></a-entity>
+            </a-camera>
 
-        <a-entity camera look-controls wasd-controls="acceleration:40"></a-entity>
+            <a-entity id="leftHand" 
+                      oculus-touch-controls="hand: left" 
+                      hand-controls="hand: left"
+                      player-move="speed: 0.1"
+                      barrier-creator="type: physical">
+                <a-sphere radius="0.05" color="cyan" visible="false"></a-sphere>
+            </a-entity>
 
-        <a-entity id="handL" hand-controls="hand: left; handModelStyle:lowpoly;"></a-entity>
-        <a-entity id="handR" hand-controls="hand: right; handModelStyle:lowpoly;"></a-entity>
-    </a-entity>
+            <a-entity id="rightHand" 
+                      oculus-touch-controls="hand: right" 
+                      hand-controls="hand: right"
+                      snap-turn="angle: 45"
+                      barrier-creator="type: ghost">
+                 <a-sphere radius="0.05" color="magenta" visible="false"></a-sphere>
+            </a-entity>
 
-    <!-- 敵のコンテナ -->
-    <a-entity id="enemyHolder"></a-entity>
-</a-scene>
+        </a-entity>
 
-<script>
-/* ===============================
-    敵スポーン
-=============================== */
-const holder = document.getElementById("enemyHolder");
-const countUI = document.getElementById("enemyCount");
+        <a-entity id="game-manager" game-manager></a-entity>
+        <a-entity id="enemy-spawner" enemy-spawner></a-entity>
 
-function spawnEnemies(n=10) {
-    for (let i = 0; i < n; i++) {
-        const enemy = document.createElement("a-sphere");
-        enemy.setAttribute("radius","1");
-        enemy.setAttribute("color","#ff4444");
+    </a-scene>
 
-        const x = (Math.random()*60 - 30);
-        const z = (Math.random()*60 - 30);
-        enemy.setAttribute("position",`${x} 1 ${z}`);
+    <script>
+        // --- Global State ---
+        const GAME_STATE = {
+            hp: 100,
+            wave: 1,
+            enemies: [],
+            barriers: [],
+            maxBarriers: 5,
+            isGameOver: false,
+            score: 0
+        };
 
-        enemy.setAttribute("animation__move", {
-            property: "position",
-            dir: "alternate",
-            dur: 2000 + Math.random()*2000,
-            easing: "easeInOutQuad",
-            to: `${x+ (Math.random()*10-5)} 1 ${z+ (Math.random()*10-5)}`
+        // --- Utility: Update HUD ---
+        function updateHUD() {
+            const hud = document.querySelector('#hud');
+            if(hud) {
+                hud.setAttribute('text', `value: Wave: ${GAME_STATE.wave} | Enm: ${GAME_STATE.enemies.length} | HP: ${Math.floor(GAME_STATE.hp)} | Barr: ${GAME_STATE.barriers.length}/5; align: center; width: 3; color: ${GAME_STATE.hp < 30 ? 'red' : 'white'}`);
+            }
+        }
+
+        // --- Component: Game Manager ---
+        AFRAME.registerComponent('game-manager', {
+            tick: function () {
+                if(GAME_STATE.isGameOver) return;
+                
+                // VIP Logic placeholder (simplified for single file)
+                // HP Regeneration slightly
+                if (GAME_STATE.hp < 100) GAME_STATE.hp += 0.01;
+                updateHUD();
+
+                // Wave Check
+                if (GAME_STATE.enemies.length === 0 && document.querySelector('#enemy-spawner').components['enemy-spawner'].spawnedCount >= (6 + GAME_STATE.wave)) {
+                    this.nextWave();
+                }
+            },
+            nextWave: function() {
+                GAME_STATE.wave++;
+                GAME_STATE.hp = Math.min(100, GAME_STATE.hp + 20); // Heal on wave clear
+                const spawner = document.querySelector('#enemy-spawner').components['enemy-spawner'];
+                spawner.startWave(GAME_STATE.wave);
+                // Play sound or visual cue
+            }
         });
 
-        holder.appendChild(enemy);
-    }
-    updateCount();
-}
+        // --- Component: Player Movement (Left Stick) ---
+        AFRAME.registerComponent('player-move', {
+            schema: { speed: {type: 'number', default: 0.1} },
+            init: function () {
+                this.axis = [0, 0];
+                this.el.addEventListener('axismove', (e) => {
+                    if(e.detail.axis.length > 2) {
+                        this.axis[0] = e.detail.axis[2];
+                        this.axis[1] = e.detail.axis[3];
+                    } else {
+                        this.axis = e.detail.axis;
+                    }
+                });
+                // Jump (X button)
+                this.el.addEventListener('xbuttondown', () => this.jump());
+            },
+            tick: function () {
+                const rig = document.querySelector('#rig');
+                const cam = document.querySelector('#head');
+                
+                // Get Camera rotation Y
+                const angle = cam.object3D.rotation.y;
+                const x = this.axis[0];
+                const y = this.axis[1];
 
-function updateCount() {
-    countUI.textContent = holder.children.length;
-}
+                if (Math.abs(x) > 0.1 || Math.abs(y) > 0.1) {
+                    const dx = x * Math.cos(angle) + y * Math.sin(angle);
+                    const dz = -x * Math.sin(angle) + y * Math.cos(angle);
+                    
+                    rig.object3D.position.x += dx * this.data.speed;
+                    rig.object3D.position.z += dz * this.data.speed;
+                }
+            },
+            jump: function() {
+                // Simple Jump implementation (Manually moving up with gravity pulling down via physics is complex in rig, 
+                // so we simulate jump by applying velocity if we were using a physics body on rig, 
+                // but here we just translate up and let gravity irrelevant since rig isn't dynamic body)
+                // For this prototype, we'll do a simple "Flight/Jump" 
+                const rig = document.querySelector('#rig');
+                rig.object3D.position.y += 1.5;
+            }
+        });
 
-/* ===============================
-    滅！（最も近い敵を削除）
-=============================== */
-function metsu() {
-    const enemies = holder.children;
-    if (enemies.length === 0) return;
+        // --- Component: Snap Turn (Right Stick) ---
+        AFRAME.registerComponent('snap-turn', {
+            schema: { angle: {type: 'number', default: 45} },
+            init: function () {
+                this.cd = false;
+                this.el.addEventListener('axismove', (e) => {
+                    const x = e.detail.axis.length > 2 ? e.detail.axis[2] : e.detail.axis[0];
+                    if (Math.abs(x) > 0.8 && !this.cd) {
+                        const rig = document.querySelector('#rig');
+                        rig.object3D.rotation.y -= (x > 0 ? 1 : -1) * (this.data.angle * Math.PI / 180);
+                        this.cd = true;
+                        setTimeout(() => this.cd = false, 400);
+                    }
+                });
+                // Jump (A button)
+                this.el.addEventListener('abuttondown', () => {
+                    const rig = document.querySelector('#rig');
+                    rig.object3D.position.y += 1.5;
+                });
+            }
+        });
 
-    const cam = document.querySelector("[camera]").object3D;
-    let closest = null;
-    let minDist = Infinity;
+        // --- Component: Barrier Creator & Special Actions ---
+        AFRAME.registerComponent('barrier-creator', {
+            schema: { type: {type: 'string', default: 'physical'} }, // physical or ghost
+            init: function () {
+                this.isCreating = false;
+                this.startPos = new THREE.Vector3();
+                this.currentBarrier = null;
+                this.guide = document.querySelector('#cursor-guide');
 
-    for (let e of enemies) {
-        const dist = cam.position.distanceTo(e.object3D.position);
-        if (dist < minDist) {
-            minDist = dist;
-            closest = e;
-        }
-    }
+                // Grip Listener
+                this.el.addEventListener('gripdown', this.startCreation.bind(this));
+                this.el.addEventListener('gripup', this.finishCreation.bind(this));
+                
+                // Trigger Listener (Actions)
+                this.el.addEventListener('triggerdown', this.triggerAction.bind(this));
+            },
+            startCreation: function () {
+                if (GAME_STATE.barriers.length >= GAME_STATE.maxBarriers) return;
 
-    if (closest) {
-        closest.parentNode.removeChild(closest);
-        updateCount();
-    }
-}
+                // Get raycast hit point from red guide
+                const raycaster = this.guide.components.raycaster;
+                let point = null;
+                if(raycaster.getIntersection) {
+                    const intersection = raycaster.getIntersection(document.querySelector('.collidable') || document.querySelector('a-plane')); 
+                    // Using basic raycasting logic manually if simple raycaster fails
+                }
+                
+                // Fallback: Calculate point 5m in front of camera if no hit
+                const cam = document.querySelector('#head');
+                const dir = new THREE.Vector3(0,0,-1).applyQuaternion(cam.object3D.quaternion);
+                point = cam.object3D.position.clone().add(dir.multiplyScalar(5)); // Default 5m
 
-/* 初期スポーン */
-spawnEnemies(12);
+                // Start pos
+                this.startPos.copy(point);
+                this.isCreating = true;
 
-</script>
+                // Create Visual Entity
+                this.currentBarrier = document.createElement('a-entity');
+                this.currentBarrier.setAttribute('position', point);
+                
+                // Visual Box
+                const box = document.createElement('a-box');
+                box.setAttribute('color', this.data.type === 'physical' ? '#00ff00' : '#aa00ff');
+                box.setAttribute('material', 'opacity: 0.4; transparent: true');
+                box.setAttribute('class', 'barrier-visual');
+                this.currentBarrier.appendChild(box);
 
+                document.querySelector('a-scene').appendChild(this.currentBarrier);
+            },
+            tick: function () {
+                if (!this.isCreating || !this.currentBarrier) return;
+
+                // Calculate dimensions based on hand movement
+                const handPos = this.el.object3D.position.clone();
+                // Hand pos is relative to Rig, need World
+                this.el.object3D.parent.localToWorld(handPos);
+
+                const diff = new THREE.Vector3().subVectors(handPos, this.startPos);
+                
+                const width = Math.max(0.5, Math.abs(diff.x) * 2);
+                const height = Math.max(0.5, Math.abs(diff.y) * 2);
+                const depth = Math.max(0.5, Math.abs(diff.z) * 2);
+
+                const center = new THREE.Vector3().addVectors(this.startPos, diff.multiplyScalar(0.5));
+
+                this.currentBarrier.setAttribute('position', center);
+                
+                const vis = this.currentBarrier.querySelector('.barrier-visual');
+                vis.setAttribute('width', width);
+                vis.setAttribute('height', height);
+                vis.setAttribute('depth', depth);
+
+                // For Physical Barrier: Apply Collision during creation (Simple Box)
+                if (this.data.type === 'physical') {
+                     // Note: Real-time physics resizing is unstable in Cannon. 
+                     // Here we just update visual. The "Push" effect is simulated by enemies checking against this box.
+                     // Or we can attach a static body and remove/re-add it (heavy).
+                     // We will rely on finalizing for full physics.
+                }
+            },
+            finishCreation: function () {
+                if (!this.isCreating || !this.currentBarrier) return;
+                this.isCreating = false;
+
+                const vis = this.currentBarrier.querySelector('.barrier-visual');
+                const w = parseFloat(vis.getAttribute('width'));
+                const h = parseFloat(vis.getAttribute('height'));
+                const d = parseFloat(vis.getAttribute('depth'));
+
+                // Convert to "Hollow" Physics Cage (4 Walls + Floor + Ceiling)
+                // To save performance, we just make it a static box but with property indicating internal usage?
+                // Spec says "Trap enemies". A solid static box pushes them out. 
+                // We will create 6 static planes (thin boxes) to form the cage.
+                
+                this.createCagePhysics(this.currentBarrier, w, h, d);
+                
+                // Clean visual
+                vis.setAttribute('material', 'wireframe: false; opacity: 0.3');
+                
+                // Register
+                GAME_STATE.barriers.push({
+                    el: this.currentBarrier,
+                    type: this.data.type,
+                    width: w, height: h, depth: d
+                });
+            },
+            createCagePhysics: function(parent, w, h, d) {
+                // Remove the simple visual box physics if any
+                const thickness = 0.1;
+                const offset = thickness / 2;
+
+                const makeWall = (pw, ph, pd, px, py, pz) => {
+                    const wall = document.createElement('a-box');
+                    wall.setAttribute('width', pw);
+                    wall.setAttribute('height', ph);
+                    wall.setAttribute('depth', pd);
+                    wall.setAttribute('position', `${px} ${py} ${pz}`);
+                    wall.setAttribute('visible', 'false'); // Invisible physics walls
+                    wall.setAttribute('static-body', '');
+                    parent.appendChild(wall);
+                };
+
+                // Floor & Ceiling
+                makeWall(w, thickness, d, 0, -h/2, 0);
+                makeWall(w, thickness, d, 0, h/2, 0);
+                // Sides
+                makeWall(w, h, thickness, 0, 0, -d/2); // Front
+                makeWall(w, h, thickness, 0, 0, d/2);  // Back
+                makeWall(thickness, h, d, -w/2, 0, 0); // Left
+                makeWall(thickness, h, d, w/2, 0, 0);  // Right
+            },
+            triggerAction: function () {
+                // Left Hand: Kai (Delete Last)
+                if (this.data.type === 'physical') {
+                    if (GAME_STATE.barriers.length > 0) {
+                        const target = GAME_STATE.barriers.pop();
+                        target.el.parentNode.removeChild(target.el);
+                    }
+                }
+                // Right Hand: Metsu (Crush Nearest)
+                else {
+                    this.metsu();
+                }
+            },
+            metsu: function () {
+                if (GAME_STATE.barriers.length === 0) return;
+
+                // Find nearest barrier
+                const playerPos = document.querySelector('#rig').object3D.position;
+                let nearest = null;
+                let minDist = Infinity;
+                let index = -1;
+
+                GAME_STATE.barriers.forEach((b, i) => {
+                    const d = playerPos.distanceTo(b.el.object3D.position);
+                    if (d < minDist) {
+                        minDist = d;
+                        nearest = b;
+                        index = i;
+                    }
+                });
+
+                if (nearest) {
+                    // Animation: Shrink
+                    const el = nearest.el;
+                    const visual = el.querySelector('.barrier-visual');
+                    
+                    // Kill enemies inside
+                    const barrierPos = el.object3D.position;
+                    const halfW = nearest.width / 2;
+                    const halfH = nearest.height / 2;
+                    const halfD = nearest.depth / 2;
+
+                    GAME_STATE.enemies.forEach(enemy => {
+                        const ep = enemy.object3D.position;
+                        if (ep.x > barrierPos.x - halfW && ep.x < barrierPos.x + halfW &&
+                            ep.z > barrierPos.z - halfD && ep.z < barrierPos.z + halfD &&
+                            ep.y > barrierPos.y - halfH && ep.y < barrierPos.y + halfH) {
+                            
+                            // DESTROY ENEMY
+                            enemy.parentNode.removeChild(enemy);
+                            enemy.isDead = true; // Mark for cleanup
+                        }
+                    });
+                    
+                    // Cleanup list
+                    GAME_STATE.enemies = GAME_STATE.enemies.filter(e => !e.isDead);
+
+                    // Visual Feedback
+                    visual.setAttribute('color', 'red');
+                    visual.setAttribute('animation', 'property: scale; to: 0.1 0.1 0.1; dur: 200; easing: easeInQuad');
+                    
+                    // Remove after animation
+                    setTimeout(() => {
+                        if(el.parentNode) el.parentNode.removeChild(el);
+                        GAME_STATE.barriers.splice(index, 1);
+                    }, 250);
+                }
+            }
+        });
+
+        // --- Component: Enemy Spawner ---
+        AFRAME.registerComponent('enemy-spawner', {
+            init: function () {
+                this.timer = 0;
+                this.spawnedCount = 0;
+                this.waveTotal = 0;
+                this.waveActive = false;
+            },
+            startWave: function(waveNum) {
+                this.waveTotal = 6 + waveNum;
+                this.spawnedCount = 0;
+                this.waveActive = true;
+            },
+            tick: function (t, dt) {
+                if (!this.waveActive) return;
+                
+                this.timer += dt;
+                if (this.timer > 2000 && this.spawnedCount < this.waveTotal) { // Spawn every 2s
+                    this.spawnEnemy();
+                    this.timer = 0;
+                }
+            },
+            spawnEnemy: function () {
+                this.spawnedCount++;
+                const el = document.createElement('a-sphere');
+                
+                // Random spawn pos (School field edges)
+                const angle = Math.random() * Math.PI * 2;
+                const r = 40 + Math.random() * 20;
+                const x = Math.cos(angle) * r;
+                const z = Math.sin(angle) * r;
+
+                el.setAttribute('position', `${x} 5 ${z}`); // Drop from sky
+                el.setAttribute('radius', 0.5);
+                el.setAttribute('color', '#ff0000');
+                el.setAttribute('dynamic-body', 'mass: 5'); // Physics body
+                el.setAttribute('enemy-ai', '');
+                
+                document.querySelector('a-scene').appendChild(el);
+                GAME_STATE.enemies.push(el);
+            }
+        });
+
+        // --- Component: Enemy AI ---
+        AFRAME.registerComponent('enemy-ai', {
+            tick: function () {
+                if (this.el.isDead) return;
+
+                const player = document.querySelector('#head');
+                const myPos = this.el.object3D.position;
+                const targetPos = player.object3D.getWorldPosition(new THREE.Vector3());
+
+                // Simple Chase Logic
+                const dir = new THREE.Vector3().subVectors(targetPos, myPos).normalize();
+                const speed = 2.5;
+
+                // Apply velocity via Cannon body if available
+                if (this.el.body) {
+                    // Keep Y velocity (gravity), change X/Z
+                    this.el.body.velocity.x = dir.x * speed;
+                    this.el.body.velocity.z = dir.z * speed;
+                }
+
+                // Damage Player
+                if (myPos.distanceTo(targetPos) < 1.0) {
+                    GAME_STATE.hp -= 0.5;
+                    // Knockback effect slightly
+                    const rig = document.querySelector('#rig');
+                    rig.object3D.position.add(dir.multiplyScalar(-0.2));
+                }
+
+                // Fall off map check
+                if (myPos.y < -10) {
+                     // Return to field logic or remove
+                     this.el.body.position.set(0, 10, 0);
+                     this.el.body.velocity.set(0,0,0);
+                }
+            }
+        });
+
+    </script>
 </body>
 </html>
